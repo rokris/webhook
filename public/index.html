@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="no">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Webhook Debug Log</title>
+    <style>
+      :root {
+        --bg: #0b1020;
+        --panel: rgba(13, 18, 34, 0.92);
+        --text: #e9eefc;
+        --muted: #98a7c7;
+        --accent: #55d6be;
+        --border: rgba(152, 167, 199, 0.2);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+        background:
+          radial-gradient(circle at top, rgba(85, 214, 190, 0.22), transparent 30%),
+          linear-gradient(180deg, #111933 0%, var(--bg) 100%);
+        color: var(--text);
+      }
+
+      .page {
+        max-width: 1100px;
+        margin: 0 auto;
+        padding: 24px;
+      }
+
+      .hero {
+        margin-bottom: 24px;
+      }
+
+      h1 {
+        margin: 0 0 8px;
+        font-size: clamp(2rem, 5vw, 3.5rem);
+      }
+
+      p {
+        margin: 0;
+        color: var(--muted);
+      }
+
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        padding: 18px;
+        backdrop-filter: blur(10px);
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+      }
+
+      .meta {
+        display: grid;
+        gap: 16px;
+        margin-bottom: 20px;
+      }
+
+      code, pre {
+        font-family: "IBM Plex Mono", "SFMono-Regular", monospace;
+      }
+
+      .log-list {
+        display: grid;
+        gap: 16px;
+      }
+
+      .log {
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 14px;
+        background: rgba(255, 255, 255, 0.03);
+      }
+
+      .log-header {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-bottom: 12px;
+      }
+
+      .badge {
+        display: inline-block;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: rgba(85, 214, 190, 0.12);
+        color: var(--accent);
+        font-size: 0.85rem;
+      }
+
+      .empty {
+        color: var(--muted);
+        text-align: center;
+        padding: 40px 0;
+      }
+
+      pre {
+        white-space: pre-wrap;
+        word-break: break-word;
+        margin: 0;
+        color: #d6def5;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="page">
+      <section class="hero">
+        <h1>Webhook Debug Log</h1>
+        <p>Send POST requests to <code>/webhook</code>. New payloads appear here live.</p>
+      </section>
+
+      <section class="panel">
+        <div class="meta">
+          <div>Webhook URL: <code id="webhook-url"></code></div>
+          <div>Health URL: <code id="health-url"></code></div>
+        </div>
+        <div id="logs" class="log-list"></div>
+      </section>
+    </main>
+
+    <script>
+      const logsNode = document.getElementById("logs");
+      const webhookUrlNode = document.getElementById("webhook-url");
+      const healthUrlNode = document.getElementById("health-url");
+
+      webhookUrlNode.textContent = `${window.location.origin}/webhook`;
+      healthUrlNode.textContent = `${window.location.origin}/health`;
+
+      function escapeHtml(value) {
+        return value
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;");
+      }
+
+      function renderLog(log) {
+        const body = log.body ? escapeHtml(log.body) : "<em>Ingen body</em>";
+        const headers = escapeHtml(JSON.stringify(log.headers, null, 2));
+        const query = escapeHtml(JSON.stringify(log.query, null, 2));
+
+        return `
+          <article class="log">
+            <div class="log-header">
+              <div>
+                <span class="badge">${log.method}</span>
+                <strong>${log.path}</strong>
+              </div>
+              <div>${new Date(log.timestamp).toLocaleString("no-NO")}</div>
+            </div>
+            <pre>IP: ${escapeHtml(String(log.ip || ""))}</pre>
+            <pre>Query:
+${query}</pre>
+            <pre>Headers:
+${headers}</pre>
+            <pre>Body:
+${body}</pre>
+          </article>
+        `;
+      }
+
+      function renderLogs(items) {
+        if (!items.length) {
+          logsNode.innerHTML = '<div class="empty">Ingen webhook-kall mottatt enda.</div>';
+          return;
+        }
+
+        logsNode.innerHTML = items.map(renderLog).join("");
+      }
+
+      fetch("/logs")
+        .then((response) => response.json())
+        .then((items) => renderLogs(items));
+
+      const events = new EventSource("/events");
+      events.onmessage = (event) => {
+        const payload = JSON.parse(event.data);
+
+        if (payload.type === "bootstrap") {
+          renderLogs(payload.logs);
+          return;
+        }
+
+        const current = Array.from(logsNode.querySelectorAll(".log")).map((node) => node.outerHTML);
+        const next = [renderLog(payload), ...current].slice(0, 100);
+        logsNode.innerHTML = next.join("");
+      };
+    </script>
+  </body>
+</html>
